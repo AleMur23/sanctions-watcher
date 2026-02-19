@@ -1,0 +1,277 @@
+"""
+Multi-Source Screening Engine (Sanctions Watcher).
+
+ETL pipeline that loads customers from a local SQLite DB, fetches a unified
+watchlist (OFAC, UN, RePET, PEP) via WatchlistExtractor, screens with fuzzy
+matching (token_set_ratio > 80), and outputs alerts with watchlist source and
+evidence hashing for audit.
+"""
+
+import hashlib
+import json
+import logging
+import sqlite3
+import sys
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+from thefuzz import fuzz
+
+from extractors import WatchlistExtractor
+
+# ---------------------------------------------------------------------------
+# Configuration
+# ---------------------------------------------------------------------------
+FUZZ_MATCH_THRESHOLD = 80
+OUTPUT_DIR = Path(__file__).resolve().parent / "output"
+CUSTOMERS_DB = Path(__file__).resolve().parent / "customers.db"
+OUTPUT_ALERTS_JSON = OUTPUT_DIR / "screening_alerts.json"
+OUTPUT_ALERTS_CSV = OUTPUT_DIR / "screening_alerts.csv"
+
+# High-risk target names for verification logging (all 12 test targets)
+HIGH_RISK_TARGET_NAMES = {
+    "Abdullah Ahmed", "David Gomez Ortiz", "Zafar Iqbal",
+    "Hafiz Muhammad Saeed", "Abubakar Shekau", "Ibrahim Awwad",
+    "Mohsen Rabbani", "Ahmad Vahidi", "Ali Fallahijan",
+    "Isabel dos Santos", "Jacob Zuma", "Ricardo Martinelli",
+}
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S",
+    handlers=[logging.StreamHandler(sys.stdout)],
+)
+logger = logging.getLogger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# CUSTOMER DATA
+# ---------------------------------------------------------------------------
+def get_customer_data(db_path: Path = CUSTOMERS_DB) -> pd.DataFrame:
+    """
+    Load customer records from the local SQLite database for screening.
+
+    Executes SELECT * FROM customers and maps id -> client_id,
+    residence_country -> country so the rest of the pipeline receives a stable
+    contract. Run setup_db.py first to create customers.db with 100 records.
+    """
+    if not db_path.exists():
+        raise FileNotFoundError(
+            f"Customer database not found at {db_path}. Run setup_db.py first to create customers.db."
+        )
+    conn = sqlite3.connect(str(db_path.resolve()))
+    try:
+        df = pd.read_sql_query("SELECT * FROM customers;", conn)
+    finally:
+        conn.close()
+    if df.empty:
+        logger.warning("customers table is empty")
+        return df
+    df = df.rename(columns={"id": "client_id", "residence_country": "country"})
+    logger.info("Loaded %d customers from %s", len(df), db_path.name)
+    return df
+
+
+# ---------------------------------------------------------------------------
+# SCREENING (multi-source watchlist)
+# ---------------------------------------------------------------------------
+def _max_match_score(customer_name: str, watchlist_df: pd.DataFrame) -> int:
+    """Return the highest token_set_ratio for customer_name against watchlist entity_name."""
+    if not customer_name or watchlist_df is None or watchlist_df.empty:
+        return 0
+    customer_upper = customer_name.strip().upper()
+    if not customer_upper:
+        return 0
+    col = "entity_name" if "entity_name" in watchlist_df.columns else watchlist_df.columns[0]
+    return max(
+        (
+            fuzz.token_set_ratio(customer_upper, str(row.get(col, "") or ""))
+            for _, row in watchlist_df.iterrows()
+        ),
+        default=0,
+    )
+
+
+def screen_customers_against_watchlist(
+    customers_df: pd.DataFrame,
+    watchlist_df: pd.DataFrame,
+    threshold: int = FUZZ_MATCH_THRESHOLD,
+) -> list[dict[str, Any]]:
+    """
+    Screen all customers against the master watchlist using token_set_ratio.
+    Alerts include watchlist source and list_type so we can verify which list
+    triggered each hit. Logs highest score for high-risk target names.
+    """
+    if customers_df is None or customers_df.empty:
+        logger.warning("No customers to screen")
+        return []
+    if watchlist_df is None or watchlist_df.empty:
+        logger.warning("Watchlist is empty; no screening performed")
+        return []
+    name_col = "full_name" if "full_name" in customers_df.columns else customers_df.columns[0]
+    entity_col = "entity_name" if "entity_name" in watchlist_df.columns else "entity_name"
+    source_col = "source" if "source" in watchlist_df.columns else "source"
+    list_type_col = "list_type" if "list_type" in watchlist_df.columns else "list_type"
+    if entity_col not in watchlist_df.columns:
+        logger.warning("Watchlist missing entity_name column; skipping screening")
+        return []
+
+    alerts: list[dict[str, Any]] = []
+    for _, row in customers_df.iterrows():
+        customer_name = str(row.get(name_col, "")).strip()
+        client_id = row.get("client_id", "")
+        country = row.get("country", "")
+
+        if customer_name in HIGH_RISK_TARGET_NAMES:
+            best = _max_match_score(customer_name, watchlist_df)
+            logger.info(
+                "High-risk target verification | name=%r | highest_score=%d | threshold=%d",
+                customer_name, best, threshold,
+            )
+
+        for _, wl_row in watchlist_df.iterrows():
+            entity_name = str(wl_row.get(entity_col, "") or "").strip()
+            if not entity_name:
+                continue
+            score = fuzz.token_set_ratio(customer_name.upper(), entity_name.upper())
+            if score >= threshold:
+                alerts.append({
+                    "client_id": str(client_id),
+                    "customer_name": customer_name,
+                    "country": str(country),
+                    "watchlist_source": str(wl_row.get(source_col, "")),
+                    "list_type": str(wl_row.get(list_type_col, "")),
+                    "matched_entity_name": entity_name,
+                    "match_score": score,
+                    "threshold_used": threshold,
+                })
+
+    logger.info("Screening complete: %d alerts above threshold %d", len(alerts), threshold)
+    return alerts
+
+
+# ---------------------------------------------------------------------------
+# AUDIT TRAIL
+# ---------------------------------------------------------------------------
+def get_evidence_hash(alert: dict[str, Any]) -> str:
+    """
+    Generate a deterministic SHA-256 hash for an alert record to support
+    audit lineage and evidence integrity.
+    """
+    if not alert:
+        raise ValueError("Alert must be a non-empty dict")
+    canonical = json.dumps(alert, sort_keys=True, default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def attach_evidence_hashes(alerts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Add evidence_hash to each alert for audit trail."""
+    for a in alerts:
+        a["evidence_hash"] = get_evidence_hash(a)
+    return alerts
+
+
+# ---------------------------------------------------------------------------
+# LOAD
+# ---------------------------------------------------------------------------
+def ensure_output_dir() -> None:
+    """Create output directory if it does not exist."""
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def save_alerts_to_json(alerts: list[dict[str, Any]], path: Path = OUTPUT_ALERTS_JSON) -> Path:
+    """Save alerts to JSON for demo/audit; includes watchlist_source for verification."""
+    ensure_output_dir()
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(alerts, f, indent=2, default=str)
+    logger.info("Saved %d alerts to %s", len(alerts), path)
+    return path
+
+
+def save_alerts_to_csv(alerts: list[dict[str, Any]], path: Path = OUTPUT_ALERTS_CSV) -> Path:
+    """Save alerts to CSV for demo/export."""
+    if not alerts:
+        logger.info("No alerts to write to CSV")
+        return path
+    ensure_output_dir()
+    pd.DataFrame(alerts).to_csv(path, index=False, encoding="utf-8")
+    logger.info("Saved %d alerts to %s", len(alerts), path)
+    return path
+
+
+def load_alerts_to_postgres_simulation(alerts: list[dict[str, Any]]) -> None:
+    """Simulate persisting alerts to PostgreSQL (source and list_type included)."""
+    if not alerts:
+        logger.info("No alerts to load (PostgreSQL simulation skipped)")
+        return
+    logger.info(
+        "PostgreSQL simulation: would insert %d row(s) into screening_alerts (client_id, watchlist_source, list_type, match_score, evidence_hash, ...)",
+        len(alerts),
+    )
+    for a in alerts:
+        logger.debug(
+            "  -> client_id=%s | source=%s | list_type=%s | score=%s",
+            a.get("client_id"), a.get("watchlist_source"), a.get("list_type"), a.get("match_score"),
+        )
+
+
+# ---------------------------------------------------------------------------
+# PIPELINE
+# ---------------------------------------------------------------------------
+def run_pipeline(
+    match_threshold: int = FUZZ_MATCH_THRESHOLD,
+    output_json: bool = True,
+    output_csv: bool = True,
+    simulate_pg: bool = True,
+) -> list[dict[str, Any]]:
+    """
+    Run the multi-source screening pipeline: load customers from SQLite,
+    build master watchlist (OFAC, UN, RePET, PEP), screen with fuzzy matching,
+    attach evidence hashes, and write alerts (with watchlist source) to files.
+    """
+    logger.info("Starting Multi-Source Screening Engine")
+    try:
+        customers = get_customer_data()
+    except FileNotFoundError as e:
+        logger.exception("Customer DB not found: %s", e)
+        raise
+
+    extractor = WatchlistExtractor()
+    try:
+        watchlist = extractor.get_master_watchlist()
+    except Exception as e:
+        logger.exception("Watchlist ingestion failed: %s", e)
+        raise
+
+    if watchlist.empty:
+        logger.warning("Master watchlist is empty; screening will produce no alerts")
+
+    alerts = screen_customers_against_watchlist(customers, watchlist, match_threshold)
+    alerts = attach_evidence_hashes(alerts)
+
+    if output_json:
+        save_alerts_to_json(alerts)
+    if output_csv:
+        save_alerts_to_csv(alerts)
+    if simulate_pg:
+        load_alerts_to_postgres_simulation(alerts)
+
+    # Summary by source for verification
+    if alerts:
+        by_source: dict[str, int] = {}
+        for a in alerts:
+            src = a.get("watchlist_source", "unknown")
+            by_source[src] = by_source.get(src, 0) + 1
+        logger.info("Alerts by watchlist source: %s", by_source)
+    logger.info("Pipeline finished. Total alerts: %d", len(alerts))
+    return alerts
+
+
+if __name__ == "__main__":
+    try:
+        run_pipeline()
+    except Exception as e:
+        logger.exception("Pipeline failed: %s", e)
+        sys.exit(1)
