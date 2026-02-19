@@ -1,13 +1,14 @@
 """
 Watchlist ingestion for the Multi-Source Screening Engine.
 
-Provides WatchlistExtractor to download and standardize external watchlists
-(OFAC, UN Consolidated, RePET, PEP) into a single master DataFrame with
-columns: source, entity_name, list_type.
+Provides WatchlistExtractor to download and standardize live watchlist sources
+(OFAC SDN, OpenSanctions) into a single master DataFrame with columns:
+source, entity_name, list_type. All data is from real, live endpoints only.
 """
 
 import logging
 import xml.etree.ElementTree as ET
+from io import StringIO
 from typing import Any
 
 import pandas as pd
@@ -16,24 +17,9 @@ import requests
 logger = logging.getLogger(__name__)
 
 OFAC_SDN_XML_URL = "https://www.treasury.gov/ofac/downloads/sdn.xml"
-REQUEST_TIMEOUT_SEC = 30
-
-# Simulated list entries for UN, RePET, PEP (deterministic test targets)
-UN_TARGETS = [
-    "Hafiz Muhammad Saeed",
-    "Abubakar Shekau",
-    "Ibrahim Awwad",
-]
-REPET_TARGETS = [
-    "Mohsen Rabbani",
-    "Ahmad Vahidi",
-    "Ali Fallahijan",
-]
-PEP_TARGETS = [
-    "Isabel dos Santos",
-    "Jacob Zuma",
-    "Ricardo Martinelli",
-]
+OPENSANCTIONS_DEFAULT_CSV = "https://data.opensanctions.org/datasets/latest/default/targets.simple.csv"
+OPENSANCTIONS_PEPS_CSV = "https://data.opensanctions.org/datasets/latest/peps/targets.simple.csv"
+REQUEST_TIMEOUT_SEC = 60  # OpenSanctions bulk can be slow
 
 
 def _standardize(rows: list[dict[str, Any]]) -> pd.DataFrame:
@@ -45,18 +31,25 @@ def _standardize(rows: list[dict[str, Any]]) -> pd.DataFrame:
 
 class WatchlistExtractor:
     """
-    Downloads and standardizes multiple watchlist sources into a single
-    master watchlist DataFrame (source, entity_name, list_type).
+    Downloads and standardizes live watchlist sources (OFAC, OpenSanctions)
+    into a single master DataFrame (source, entity_name, list_type).
+    Uses only real, live data; no simulated lists.
     """
 
-    def __init__(self, ofac_url: str = OFAC_SDN_XML_URL, timeout_sec: int = REQUEST_TIMEOUT_SEC) -> None:
-        self.ofac_url = ofac_url.strip() or OFAC_SDN_XML_URL
+    def __init__(
+        self,
+        ofac_url: str = OFAC_SDN_XML_URL,
+        opensanctions_url: str = OPENSANCTIONS_DEFAULT_CSV,
+        timeout_sec: int = REQUEST_TIMEOUT_SEC,
+    ) -> None:
+        self.ofac_url = (ofac_url or OFAC_SDN_XML_URL).strip()
+        self.opensanctions_url = (opensanctions_url or OPENSANCTIONS_DEFAULT_CSV).strip()
         self.timeout_sec = timeout_sec
 
     def fetch_ofac(self) -> pd.DataFrame:
         """
-        Download the live OFAC SDN list (XML) from Treasury, parse names,
-        and return a standardized DataFrame with source='OFAC', list_type='SDN'.
+        Download and parse the live OFAC SDN list (XML) from Treasury.
+        Returns a standardized DataFrame with source='OFAC', list_type='SDN'.
         """
         logger.info("Fetching OFAC SDN list from %s", self.ofac_url)
         try:
@@ -127,84 +120,87 @@ class WatchlistExtractor:
                 unique.append(n_clean)
         return unique
 
-    def fetch_un_consolidated(self) -> pd.DataFrame:
+    def fetch_opensanctions(self) -> pd.DataFrame:
         """
-        Fetch or simulate the UN Consolidated sanctions list.
-        Returns a DataFrame with source='UN', list_type='Consolidated'.
+        Download and parse the live OpenSanctions bulk CSV (default dataset).
+        Extracts the name column and returns a standardized DataFrame with
+        source='OpenSanctions', list_type='default'. Handles download delays
+        and HTTP errors gracefully.
         """
-        logger.info("Fetching UN Consolidated list (simulated)")
+        logger.info("Fetching OpenSanctions bulk CSV from %s", self.opensanctions_url)
         try:
-            rows = [
-                {"source": "UN", "entity_name": name.upper(), "list_type": "Consolidated"}
-                for name in UN_TARGETS
-            ]
-            df = _standardize(rows)
-            logger.info("UN: loaded %d entities", len(df))
-            return df
-        except Exception as e:
-            logger.error("UN fetch failed: %s", e)
+            resp = requests.get(self.opensanctions_url, timeout=self.timeout_sec)
+            resp.raise_for_status()
+            resp.encoding = resp.encoding or "utf-8"
+            text = resp.text
+            if not text or len(text.strip()) < 10:
+                raise ValueError("OpenSanctions response is empty or too short")
+        except requests.exceptions.Timeout as e:
+            logger.error("OpenSanctions fetch timeout: %s", e)
+            raise
+        except requests.exceptions.RequestException as e:
+            logger.error("OpenSanctions fetch failed: %s", e)
             raise
 
-    def fetch_repet(self) -> pd.DataFrame:
-        """
-        Simulate the Argentine RePET (República Argentina - Lista de personas y entidades)
-        watchlist. Returns source='RePET', list_type='RePET'.
-        """
-        logger.info("Fetching RePET list (simulated)")
         try:
-            rows = [
-                {"source": "RePET", "entity_name": name.upper(), "list_type": "RePET"}
-                for name in REPET_TARGETS
-            ]
-            df = _standardize(rows)
-            logger.info("RePET: loaded %d entities", len(df))
-            return df
+            df_raw = pd.read_csv(StringIO(text), on_bad_lines="skip", low_memory=False)
         except Exception as e:
-            logger.error("RePET fetch failed: %s", e)
+            logger.error("OpenSanctions CSV parse error: %s", e)
             raise
 
-    def fetch_peps(self) -> pd.DataFrame:
-        """
-        Simulate a global PEP (Politically Exposed Persons) list including
-        the designated test targets. Returns source='PEP', list_type='PEP'.
-        """
-        logger.info("Fetching PEP list (simulated)")
-        try:
-            rows = [
-                {"source": "PEP", "entity_name": name.upper(), "list_type": "PEP"}
-                for name in PEP_TARGETS
-            ]
-            df = _standardize(rows)
-            logger.info("PEP: loaded %d entities", len(df))
-            return df
-        except Exception as e:
-            logger.error("PEP fetch failed: %s", e)
-            raise
+        name_col = "name"
+        if name_col not in df_raw.columns:
+            # Try common alternatives
+            for alt in ("names", "full_name", "entity_name"):
+                if alt in df_raw.columns:
+                    name_col = alt
+                    break
+            else:
+                raise ValueError(
+                    "OpenSanctions CSV has no 'name' column; columns: " + str(list(df_raw.columns))
+                )
 
-    def get_master_watchlist(self) -> pd.DataFrame:
+        names = df_raw[name_col].dropna().astype(str).str.strip()
+        names = names.loc[names.str.len() > 0].unique().tolist()
+        rows = [
+            {"source": "OpenSanctions", "entity_name": n.upper(), "list_type": "default"}
+            for n in names
+        ]
+        df = _standardize(rows)
+        logger.info("OpenSanctions: loaded %d entities", len(df))
+        return df
+
+    def get_master_watchlist(self, full_scan: bool = False) -> pd.DataFrame:
         """
-        Call all fetch methods (OFAC, UN, RePET, PEP), standardize to
-        source, entity_name, list_type, and return one unified DataFrame.
-        If one source fails, others are still loaded and the failed source
-        is logged; the master list contains all successfully loaded sources.
+        Build the master watchlist from live sources.
+
+        - full_scan=False (default): Fetch only OFAC. Fast, suitable for quick demos.
+        - full_scan=True: Fetch OFAC and OpenSanctions, then concatenate. Slower due to
+          download size and O(N*M) fuzzy matching cost; demonstrates tiered/comprehensive screening.
+        Tags source as 'OFAC' or 'OpenSanctions'. If one source fails, the other is still loaded.
         """
         frames: list[pd.DataFrame] = []
-        fetchers = [
-            ("OFAC", self.fetch_ofac),
-            ("UN", self.fetch_un_consolidated),
-            ("RePET", self.fetch_repet),
-            ("PEP", self.fetch_peps),
-        ]
+        fetchers: list[tuple[str, Any]] = [("OFAC", self.fetch_ofac)]
+        if full_scan:
+            fetchers.append(("OpenSanctions", self.fetch_opensanctions))
         for name, fetch_fn in fetchers:
             try:
                 df = fetch_fn()
                 if df is not None and not df.empty:
                     frames.append(df)
             except Exception as e:
-                logger.exception("Watchlist source %s failed; continuing with others: %s", name, e)
+                logger.exception(
+                    "Watchlist source %s failed; continuing with others: %s",
+                    name,
+                    e,
+                )
         if not frames:
             logger.warning("No watchlist sources loaded; returning empty master list")
             return pd.DataFrame(columns=["source", "entity_name", "list_type"])
         master = pd.concat(frames, ignore_index=True)
-        logger.info("Master watchlist: %d total entities from %d source(s)", len(master), len(frames))
+        logger.info(
+            "Master watchlist: %d total entities from %d source(s)",
+            len(master),
+            len(frames),
+        )
         return master

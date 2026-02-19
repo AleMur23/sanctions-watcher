@@ -2,11 +2,12 @@
 Multi-Source Screening Engine (Sanctions Watcher).
 
 ETL pipeline that loads customers from a local SQLite DB, fetches a unified
-watchlist (OFAC, UN, RePET, PEP) via WatchlistExtractor, screens with fuzzy
-matching (token_set_ratio > 80), and outputs alerts with watchlist source and
-evidence hashing for audit.
+watchlist (OFAC + OpenSanctions, live data only) via WatchlistExtractor,
+screens with fuzzy matching (token_set_ratio > 80), and outputs alerts with
+watchlist source and evidence hashing for audit.
 """
 
+import argparse
 import hashlib
 import json
 import logging
@@ -17,6 +18,7 @@ from typing import Any
 
 import pandas as pd
 from thefuzz import fuzz
+from tqdm import tqdm
 
 from extractors import WatchlistExtractor
 
@@ -77,18 +79,17 @@ def get_customer_data(db_path: Path = CUSTOMERS_DB) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 # SCREENING (multi-source watchlist)
 # ---------------------------------------------------------------------------
-def _max_match_score(customer_name: str, watchlist_df: pd.DataFrame) -> int:
+def _max_match_score(customer_name: str, watchlist_list: list[dict[str, Any]], entity_col: str) -> int:
     """Return the highest token_set_ratio for customer_name against watchlist entity_name."""
-    if not customer_name or watchlist_df is None or watchlist_df.empty:
+    if not customer_name or not watchlist_list:
         return 0
     customer_upper = customer_name.strip().upper()
     if not customer_upper:
         return 0
-    col = "entity_name" if "entity_name" in watchlist_df.columns else watchlist_df.columns[0]
     return max(
         (
-            fuzz.token_set_ratio(customer_upper, str(row.get(col, "") or ""))
-            for _, row in watchlist_df.iterrows()
+            fuzz.token_set_ratio(customer_upper, str(wl.get(entity_col, "") or ""))
+            for wl in watchlist_list
         ),
         default=0,
     )
@@ -101,8 +102,8 @@ def screen_customers_against_watchlist(
 ) -> list[dict[str, Any]]:
     """
     Screen all customers against the master watchlist using token_set_ratio.
-    Alerts include watchlist source and list_type so we can verify which list
-    triggered each hit. Logs highest score for high-risk target names.
+    Uses native Python lists (from .to_dict('records')) for the matching loop
+    to avoid slow DataFrame iteration. Alerts include watchlist source and list_type.
     """
     if customers_df is None or customers_df.empty:
         logger.warning("No customers to screen")
@@ -118,20 +119,24 @@ def screen_customers_against_watchlist(
         logger.warning("Watchlist missing entity_name column; skipping screening")
         return []
 
+    # Convert to native Python lists before the nested loop (much faster than iterating DataFrames)
+    customers_list: list[dict[str, Any]] = customers_df.to_dict("records")
+    watchlist_list: list[dict[str, Any]] = watchlist_df.to_dict("records")
+
     alerts: list[dict[str, Any]] = []
-    for _, row in customers_df.iterrows():
+    for row in tqdm(customers_list, desc="Screening Customers"):
         customer_name = str(row.get(name_col, "")).strip()
         client_id = row.get("client_id", "")
         country = row.get("country", "")
 
         if customer_name in HIGH_RISK_TARGET_NAMES:
-            best = _max_match_score(customer_name, watchlist_df)
+            best = _max_match_score(customer_name, watchlist_list, entity_col)
             logger.info(
                 "High-risk target verification | name=%r | highest_score=%d | threshold=%d",
                 customer_name, best, threshold,
             )
 
-        for _, wl_row in watchlist_df.iterrows():
+        for wl_row in watchlist_list:
             entity_name = str(wl_row.get(entity_col, "") or "").strip()
             if not entity_name:
                 continue
@@ -221,6 +226,7 @@ def load_alerts_to_postgres_simulation(alerts: list[dict[str, Any]]) -> None:
 # PIPELINE
 # ---------------------------------------------------------------------------
 def run_pipeline(
+    full_scan: bool = False,
     match_threshold: int = FUZZ_MATCH_THRESHOLD,
     output_json: bool = True,
     output_csv: bool = True,
@@ -228,10 +234,10 @@ def run_pipeline(
 ) -> list[dict[str, Any]]:
     """
     Run the multi-source screening pipeline: load customers from SQLite,
-    build master watchlist (OFAC, UN, RePET, PEP), screen with fuzzy matching,
-    attach evidence hashes, and write alerts (with watchlist source) to files.
+    build master watchlist (OFAC only, or OFAC + OpenSanctions if full_scan),
+    screen with fuzzy matching, attach evidence hashes, and write alerts.
     """
-    logger.info("Starting Multi-Source Screening Engine")
+    logger.info("Starting Multi-Source Screening Engine (full_scan=%s)", full_scan)
     try:
         customers = get_customer_data()
     except FileNotFoundError as e:
@@ -240,7 +246,7 @@ def run_pipeline(
 
     extractor = WatchlistExtractor()
     try:
-        watchlist = extractor.get_master_watchlist()
+        watchlist = extractor.get_master_watchlist(full_scan=full_scan)
     except Exception as e:
         logger.exception("Watchlist ingestion failed: %s", e)
         raise
@@ -269,9 +275,23 @@ def run_pipeline(
     return alerts
 
 
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Sanctions Watcher: Multi-Source Screening Engine (OFAC + optional OpenSanctions)."
+    )
+    parser.add_argument(
+        "--full-scan",
+        action="store_true",
+        default=False,
+        help="Include OpenSanctions bulk data (OFAC + OpenSanctions). Slower; for comprehensive/tiered screening.",
+    )
+    return parser.parse_args()
+
+
 if __name__ == "__main__":
+    args = _parse_args()
     try:
-        run_pipeline()
+        run_pipeline(full_scan=args.full_scan)
     except Exception as e:
         logger.exception("Pipeline failed: %s", e)
         sys.exit(1)

@@ -1012,17 +1012,6 @@
     "evidence_hash": "448447c3a434a42e1a0cf0451fcb275b9dd7ef0a09b134a3566433bf47b0489a"
   },
   {
-    "client_id": "92",
-    "customer_name": "Hafiz Muhammad Saeed",
-    "country": "Pakistan",
-    "watchlist_source": "UN",
-    "list_type": "Consolidated",
-    "matched_entity_name": "HAFIZ MUHAMMAD SAEED",
-    "match_score": 100,
-    "threshold_used": 80,
-    "evidence_hash": "30d6632b91f3d088d469c4e9411a7699c0c50175b81ed0f6757c060f0245c59b"
-  },
-  {
     "client_id": "93",
     "customer_name": "Abubakar Shekau",
     "country": "Nigeria",
@@ -1043,17 +1032,6 @@
     "match_score": 100,
     "threshold_used": 80,
     "evidence_hash": "43a163231df349050f7062eb177a03a96c9bb9e80469265775178796a3d0072a"
-  },
-  {
-    "client_id": "93",
-    "customer_name": "Abubakar Shekau",
-    "country": "Nigeria",
-    "watchlist_source": "UN",
-    "list_type": "Consolidated",
-    "matched_entity_name": "ABUBAKAR SHEKAU",
-    "match_score": 100,
-    "threshold_used": 80,
-    "evidence_hash": "c97d6c3922a8f2e4498318fef329a7f188492292a2d20854f7aa3573c21a6657"
   },
   {
     "client_id": "94",
@@ -1144,17 +1122,6 @@
     "evidence_hash": "472e9654fcec45ad1bfeac15abf6cb8766bdf4f4d4692005a7a32eebafa65b96"
   },
   {
-    "client_id": "94",
-    "customer_name": "Ibrahim Awwad",
-    "country": "Iraq",
-    "watchlist_source": "UN",
-    "list_type": "Consolidated",
-    "matched_entity_name": "IBRAHIM AWWAD",
-    "match_score": 100,
-    "threshold_used": 80,
-    "evidence_hash": "fb64a0bea618555600ec129993323d3137f6d7bc587bcc1efe12fdccba0725c2"
-  },
-  {
     "client_id": "95",
     "customer_name": "Mohsen Rabbani",
     "country": "Iran",
@@ -1175,17 +1142,6 @@
     "match_score": 80,
     "threshold_used": 80,
     "evidence_hash": "11c83a5c0da5e5ddfad3a38d74b922bab679887c81631c140ed589205a1ec5ef"
-  },
-  {
-    "client_id": "95",
-    "customer_name": "Mohsen Rabbani",
-    "country": "Iran",
-    "watchlist_source": "RePET",
-    "list_type": "RePET",
-    "matched_entity_name": "MOHSEN RABBANI",
-    "match_score": 100,
-    "threshold_used": 80,
-    "evidence_hash": "75d32b0d82d01dc32e5bdd9991ae73b6b588280d98519935a9f848327e62792f"
   },
   {
     "client_id": "96",
@@ -1254,28 +1210,6 @@
     "evidence_hash": "6d29a5394d9ce969360f73159b5d2c0689508471762834b50158496e84789671"
   },
   {
-    "client_id": "96",
-    "customer_name": "Ahmad Vahidi",
-    "country": "Iran",
-    "watchlist_source": "RePET",
-    "list_type": "RePET",
-    "matched_entity_name": "AHMAD VAHIDI",
-    "match_score": 100,
-    "threshold_used": 80,
-    "evidence_hash": "68e1bb2ac15e0f406af100bdcc3c79cdd8eaa08554cd17666c624d8b0ab464f8"
-  },
-  {
-    "client_id": "97",
-    "customer_name": "Ali Fallahijan",
-    "country": "Iran",
-    "watchlist_source": "RePET",
-    "list_type": "RePET",
-    "matched_entity_name": "ALI FALLAHIJAN",
-    "match_score": 100,
-    "threshold_used": 80,
-    "evidence_hash": "023cd8a2a0e051ad75e04df9f5c9f5f3c243f6620e95e019f0eb98e6d7ce9731"
-  },
-  {
     "client_id": "98",
     "customer_name": "Isabel dos Santos",
     "country": "UAE",
@@ -1287,28 +1221,6 @@
     "evidence_hash": "dd735e10c438bd087692a2dd5af98844c85e1d7bd66b95d7cbfcf2fe8e1ab718"
   },
   {
-    "client_id": "98",
-    "customer_name": "Isabel dos Santos",
-    "country": "UAE",
-    "watchlist_source": "PEP",
-    "list_type": "PEP",
-    "matched_entity_name": "ISABEL DOS SANTOS",
-    "match_score": 100,
-    "threshold_used": 80,
-    "evidence_hash": "968270c7b3ac850407969f7a3d601d5313e6b8acbce63fd6f5feac0306527b2a"
-  },
-  {
-    "client_id": "99",
-    "customer_name": "Jacob Zuma",
-    "country": "South Africa",
-    "watchlist_source": "PEP",
-    "list_type": "PEP",
-    "matched_entity_name": "JACOB ZUMA",
-    "match_score": 100,
-    "threshold_used": 80,
-    "evidence_hash": "1e25ae4dc26d7761a5357d1fdc9efc1de0319b00efdc95c4eb178d315756115a"
-  },
-  {
     "client_id": "100",
     "customer_name": "Ricardo Martinelli",
     "country": "USA",
@@ -1318,16 +1230,5 @@
     "match_score": 100,
     "threshold_used": 80,
     "evidence_hash": "72c1170a93f1dcff3e32f8f8265908f8338dfb14e0b206a47429841819a9187e"
-  },
-  {
-    "client_id": "100",
-    "customer_name": "Ricardo Martinelli",
-    "country": "USA",
-    "watchlist_source": "PEP",
-    "list_type": "PEP",
-    "matched_entity_name": "RICARDO MARTINELLI",
-    "match_score": 100,
-    "threshold_used": 80,
-    "evidence_hash": "df85032b0546b1e7fa9ffeff5d065a4744d415b1173c53095b3f5cd3b65bc1ef"
   }
 ]
