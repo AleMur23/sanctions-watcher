@@ -4,7 +4,8 @@ Multi-Source Screening Engine (Sanctions Watcher).
 ETL pipeline that loads customers from a local SQLite DB, fetches a unified
 watchlist (OFAC + OpenSanctions, live data only) via WatchlistExtractor,
 screens with fuzzy matching (token_set_ratio > 80), and outputs alerts with
-watchlist source and evidence hashing for audit.
+watchlist source, DOB/aliases/remarks/IDs, and evidence hashing for audit.
+Data contracts and etl_audit.log validate quality at each stage.
 """
 
 import argparse
@@ -21,6 +22,13 @@ from thefuzz import fuzz
 from tqdm import tqdm
 
 from extractors import WatchlistExtractor
+from etl_audit import (
+    append_etl_audit_log,
+    critical_missing_report,
+    validate_after_normalization,
+    validate_final_output,
+    validate_raw_extraction,
+)
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -30,6 +38,9 @@ OUTPUT_DIR = Path(__file__).resolve().parent / "output"
 CUSTOMERS_DB = Path(__file__).resolve().parent / "customers.db"
 OUTPUT_ALERTS_JSON = OUTPUT_DIR / "screening_alerts.json"
 OUTPUT_ALERTS_CSV = OUTPUT_DIR / "screening_alerts.csv"
+OUTPUT_FUZZY_MATCHES_CSV = OUTPUT_DIR / "fuzzy_matches.csv"
+# Optional canonical output name for frontend (same content as screening_alerts)
+SANCTIONS_DB_JSON = OUTPUT_DIR / "sanctions_db.json"
 
 # High-risk target names for verification logging (all 12 test targets)
 HIGH_RISK_TARGET_NAMES = {
@@ -115,6 +126,10 @@ def screen_customers_against_watchlist(
     entity_col = "entity_name" if "entity_name" in watchlist_df.columns else "entity_name"
     source_col = "source" if "source" in watchlist_df.columns else "source"
     list_type_col = "list_type" if "list_type" in watchlist_df.columns else "list_type"
+    dob_col = "dob" if "dob" in watchlist_df.columns else None
+    aliases_col = "aliases" if "aliases" in watchlist_df.columns else None
+    remarks_col = "remarks" if "remarks" in watchlist_df.columns else None
+    ids_col = "ids" if "ids" in watchlist_df.columns else None
     if entity_col not in watchlist_df.columns:
         logger.warning("Watchlist missing entity_name column; skipping screening")
         return []
@@ -142,7 +157,7 @@ def screen_customers_against_watchlist(
                 continue
             score = fuzz.token_set_ratio(customer_name.upper(), entity_name.upper())
             if score >= threshold:
-                alerts.append({
+                alert: dict[str, Any] = {
                     "client_id": str(client_id),
                     "customer_name": customer_name,
                     "country": str(country),
@@ -151,7 +166,20 @@ def screen_customers_against_watchlist(
                     "matched_entity_name": entity_name,
                     "match_score": score,
                     "threshold_used": threshold,
-                })
+                }
+                # Customer KYC fields for frontend
+                alert["client_dob"] = str(row.get("dob", "") or "")
+                alert["client_nationality"] = str(row.get("nationality", "") or "")
+                alert["client_id_number"] = str(row.get("national_id", "") or "")
+                # True-hit tagging for Test Builder (deterministic injected entities)
+                alert["Is_Injected_True_Hit"] = bool(row.get("Is_Injected_True_Hit") or row.get("is_injected_true_hit"))
+                alert["Target_Sanction_ID"] = str(row.get("Target_Sanction_ID") or row.get("target_sanction_id") or "")
+                # Retain critical watchlist fields for frontend and audit
+                alert["sanctioned_dob"] = str(wl_row.get(dob_col, "") or "") if dob_col else ""
+                alert["sanctioned_aliases"] = str(wl_row.get(aliases_col, "") or "") if aliases_col else ""
+                alert["remarks"] = str(wl_row.get(remarks_col, "") or "") if remarks_col else ""
+                alert["sanctioned_ids"] = str(wl_row.get(ids_col, "") or "") if ids_col else ""
+                alerts.append(alert)
 
     logger.info("Screening complete: %d alerts above threshold %d", len(alerts), threshold)
     return alerts
@@ -190,7 +218,7 @@ def save_alerts_to_json(alerts: list[dict[str, Any]], path: Path = OUTPUT_ALERTS
     """Save alerts to JSON for demo/audit; includes watchlist_source for verification."""
     ensure_output_dir()
     with open(path, "w", encoding="utf-8") as f:
-        json.dump(alerts, f, indent=2, default=str)
+        json.dump(alerts, f, indent=2, default=str, ensure_ascii=False)
     logger.info("Saved %d alerts to %s", len(alerts), path)
     return path
 
@@ -201,7 +229,7 @@ def save_alerts_to_csv(alerts: list[dict[str, Any]], path: Path = OUTPUT_ALERTS_
         logger.info("No alerts to write to CSV")
         return path
     ensure_output_dir()
-    pd.DataFrame(alerts).to_csv(path, index=False, encoding="utf-8")
+    pd.DataFrame(alerts).to_csv(path, index=False, encoding="utf-8-sig")  # BOM for Excel
     logger.info("Saved %d alerts to %s", len(alerts), path)
     return path
 
@@ -251,18 +279,49 @@ def run_pipeline(
         logger.exception("Watchlist ingestion failed: %s", e)
         raise
 
+    # Stage 1: Raw Extraction — data contract and audit
+    if not watchlist.empty:
+        validate_raw_extraction(watchlist, stage="Raw Extraction (Watchlist)")
+    else:
+        append_etl_audit_log("Raw Extraction (Watchlist)", critical_missing_report(pd.DataFrame()),
+                            anomaly_flags=["WARNING: Watchlist is empty"])
+
     if watchlist.empty:
         logger.warning("Master watchlist is empty; screening will produce no alerts")
 
     alerts = screen_customers_against_watchlist(customers, watchlist, match_threshold)
+
+    # Stage 2: After Normalization (screening output) — ensure we didn't drop critical fields
+    ALERT_CRITICAL = ["sanctioned_dob", "sanctioned_aliases", "remarks", "sanctioned_ids"]
+    if alerts:
+        alerts_df = pd.DataFrame(alerts)
+        validate_after_normalization(
+            alerts_df,
+            stage="After Normalization (Alerts)",
+            previous_row_count=None,
+            critical_columns=ALERT_CRITICAL,
+        )
+    else:
+        append_etl_audit_log(
+            "After Normalization (Alerts)",
+            critical_missing_report(pd.DataFrame(), critical=ALERT_CRITICAL),
+            anomaly_flags=["No alerts produced (zero matches above threshold)"],
+        )
+
     alerts = attach_evidence_hashes(alerts)
 
     if output_json:
         save_alerts_to_json(alerts)
+        # Canonical output for frontend (same content)
+        save_alerts_to_json(alerts, path=SANCTIONS_DB_JSON)
     if output_csv:
         save_alerts_to_csv(alerts)
+        save_alerts_to_csv(alerts, path=OUTPUT_FUZZY_MATCHES_CSV)
     if simulate_pg:
         load_alerts_to_postgres_simulation(alerts)
+
+    # Stage 3: Final Output — confirm critical fields retained for frontend
+    validate_final_output(alerts, stage="Final Output (Alerts)", critical_columns=ALERT_CRITICAL)
 
     # Summary by source for verification
     if alerts:

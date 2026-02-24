@@ -1,0 +1,183 @@
+
+============================================================
+STAGE: Raw Extraction (Watchlist)
+Timestamp: 2026-02-24 03:50:02 UTC
+============================================================
+Shape: (18664, 7)
+Rows: 18664
+Columns: source, entity_name, list_type, dob, aliases, remarks, ids
+
+Critical columns (DOB, Aliases, Remarks, IDs):
+  - dob: 18664 missing/empty (100.0%)
+  - aliases: 18664 missing/empty (100.0%)
+  - remarks: 18664 missing/empty (100.0%)
+  - ids: 18664 missing/empty (100.0%)
+
+============================================================
+STAGE: After Normalization (Alerts)
+Timestamp: 2026-02-24 03:50:16 UTC
+============================================================
+Shape: (37, 12)
+Rows: 37
+Columns: client_id, customer_name, country, watchlist_source, list_type, matched_entity_name, match_score, threshold_used, sanctioned_dob, sanctioned_aliases, remarks, sanctioned_ids
+
+Critical columns (DOB, Aliases, Remarks, IDs):
+  - sanctioned_dob: 37 missing/empty (100.0%)
+  - sanctioned_aliases: 37 missing/empty (100.0%)
+  - remarks: 37 missing/empty (100.0%)
+  - sanctioned_ids: 37 missing/empty (100.0%)
+
+FLAGS:
+  ! Column 'sanctioned_dob' is 100% null/empty (possible wipe during string manipulation)
+  ! Column 'sanctioned_aliases' is 100% null/empty (possible wipe during string manipulation)
+  ! Column 'remarks' is 100% null/empty (possible wipe during string manipulation)
+  ! Column 'sanctioned_ids' is 100% null/empty (possible wipe during string manipulation)
+
+============================================================
+STAGE: Final Output (Alerts)
+Timestamp: 2026-02-24 03:50:16 UTC
+============================================================
+Shape: (37, 13)
+Rows: 37
+Columns: client_id, customer_name, country, watchlist_source, list_type, matched_entity_name, match_score, threshold_used, sanctioned_dob, sanctioned_aliases, remarks, sanctioned_ids, evidence_hash
+
+Critical columns (DOB, Aliases, Remarks, IDs):
+  - sanctioned_dob: 37 missing/empty (100.0%)
+  - sanctioned_aliases: 37 missing/empty (100.0%)
+  - remarks: 37 missing/empty (100.0%)
+  - sanctioned_ids: 37 missing/empty (100.0%)
+
+============================================================
+STAGE: Raw Extraction (Watchlist)
+Timestamp: 2026-02-24 15:25:24 UTC
+============================================================
+Shape: (1285562, 7)
+Rows: 1285562
+Columns: source, entity_name, list_type, dob, aliases, remarks, ids
+
+Critical columns (DOB, Aliases, Remarks, IDs):
+  - dob: 815878 missing/empty (63.46%)
+  - aliases: 941259 missing/empty (73.22%)
+  - remarks: 1285562 missing/empty (100.0%)
+  - ids: 18664 missing/empty (1.45%)
+
+============================================================
+STAGE: After Normalization (Alerts)
+Timestamp: 2026-02-24 15:45:32 UTC
+============================================================
+Shape: (9168, 12)
+Rows: 9168
+Columns: client_id, customer_name, country, watchlist_source, list_type, matched_entity_name, match_score, threshold_used, sanctioned_dob, sanctioned_aliases, remarks, sanctioned_ids
+
+Critical columns (DOB, Aliases, Remarks, IDs):
+  - sanctioned_dob: 4587 missing/empty (50.03%)
+  - sanctioned_aliases: 6160 missing/empty (67.19%)
+  - remarks: 9168 missing/empty (100.0%)
+  - sanctioned_ids: 37 missing/empty (0.4%)
+
+FLAGS:
+  ! Column 'remarks' is 100% null/empty (possible wipe during string manipulation)
+
+============================================================
+STAGE: Final Output (Alerts)
+Timestamp: 2026-02-24 15:45:33 UTC
+============================================================
+Shape: (9168, 13)
+Rows: 9168
+Columns: client_id, customer_name, country, watchlist_source, list_type, matched_entity_name, match_score, threshold_used, sanctioned_dob, sanctioned_aliases, remarks, sanctioned_ids, evidence_hash
+
+Critical columns (DOB, Aliases, Remarks, IDs):
+  - sanctioned_dob: 4587 missing/empty (50.03%)
+  - sanctioned_aliases: 6160 missing/empty (67.19%)
+  - remarks: 9168 missing/empty (100.0%)
+  - sanctioned_ids: 37 missing/empty (0.4%)
+
+============================================================
+STAGE: Raw Extraction (Watchlist)
+Timestamp: 2026-02-24 16:07:23 UTC
+============================================================
+Shape: (1285562, 7)
+Rows: 1285562
+Columns: source, entity_name, list_type, dob, aliases, remarks, ids
+
+Critical columns (DOB, Aliases, Remarks, IDs):
+  - dob: 815878 missing/empty (63.46%)
+  - aliases: 941259 missing/empty (73.22%)
+  - remarks: 1285562 missing/empty (100.0%)
+  - ids: 18664 missing/empty (1.45%)
+
+============================================================
+STAGE: After Normalization (Alerts)
+Timestamp: 2026-02-24 16:35:04 UTC
+============================================================
+Shape: (9980, 15)
+Rows: 9980
+Columns: client_id, customer_name, country, watchlist_source, list_type, matched_entity_name, match_score, threshold_used, client_dob, client_nationality, client_id_number, sanctioned_dob, sanctioned_aliases, remarks, sanctioned_ids
+
+Critical columns (DOB, Aliases, Remarks, IDs):
+  - sanctioned_dob: 4947 missing/empty (49.57%)
+  - sanctioned_aliases: 7007 missing/empty (70.21%)
+  - remarks: 9980 missing/empty (100.0%)
+  - sanctioned_ids: 41 missing/empty (0.41%)
+
+FLAGS:
+  ! Column 'remarks' is 100% null/empty (possible wipe during string manipulation)
+
+============================================================
+STAGE: Final Output (Alerts)
+Timestamp: 2026-02-24 16:35:05 UTC
+============================================================
+Shape: (9980, 16)
+Rows: 9980
+Columns: client_id, customer_name, country, watchlist_source, list_type, matched_entity_name, match_score, threshold_used, client_dob, client_nationality, client_id_number, sanctioned_dob, sanctioned_aliases, remarks, sanctioned_ids, evidence_hash
+
+Critical columns (DOB, Aliases, Remarks, IDs):
+  - sanctioned_dob: 4947 missing/empty (49.57%)
+  - sanctioned_aliases: 7007 missing/empty (70.21%)
+  - remarks: 9980 missing/empty (100.0%)
+  - sanctioned_ids: 41 missing/empty (0.41%)
+
+============================================================
+STAGE: Raw Extraction (Watchlist)
+Timestamp: 2026-02-24 17:17:00 UTC
+============================================================
+Shape: (1285562, 7)
+Rows: 1285562
+Columns: source, entity_name, list_type, dob, aliases, remarks, ids
+
+Critical columns (DOB, Aliases, Remarks, IDs):
+  - dob: 815878 missing/empty (63.46%)
+  - aliases: 941259 missing/empty (73.22%)
+  - remarks: 1285562 missing/empty (100.0%)
+  - ids: 18664 missing/empty (1.45%)
+
+============================================================
+STAGE: After Normalization (Alerts)
+Timestamp: 2026-02-24 17:34:06 UTC
+============================================================
+Shape: (9940, 17)
+Rows: 9940
+Columns: client_id, customer_name, country, watchlist_source, list_type, matched_entity_name, match_score, threshold_used, client_dob, client_nationality, client_id_number, Is_Injected_True_Hit, Target_Sanction_ID, sanctioned_dob, sanctioned_aliases, remarks, sanctioned_ids
+
+Critical columns (DOB, Aliases, Remarks, IDs):
+  - sanctioned_dob: 4921 missing/empty (49.51%)
+  - sanctioned_aliases: 6973 missing/empty (70.15%)
+  - remarks: 9940 missing/empty (100.0%)
+  - sanctioned_ids: 34 missing/empty (0.34%)
+
+FLAGS:
+  ! Column 'remarks' is 100% null/empty (possible wipe during string manipulation)
+
+============================================================
+STAGE: Final Output (Alerts)
+Timestamp: 2026-02-24 17:34:07 UTC
+============================================================
+Shape: (9940, 18)
+Rows: 9940
+Columns: client_id, customer_name, country, watchlist_source, list_type, matched_entity_name, match_score, threshold_used, client_dob, client_nationality, client_id_number, Is_Injected_True_Hit, Target_Sanction_ID, sanctioned_dob, sanctioned_aliases, remarks, sanctioned_ids, evidence_hash
+
+Critical columns (DOB, Aliases, Remarks, IDs):
+  - sanctioned_dob: 4921 missing/empty (49.51%)
+  - sanctioned_aliases: 6973 missing/empty (70.15%)
+  - remarks: 9940 missing/empty (100.0%)
+  - sanctioned_ids: 34 missing/empty (0.34%)
